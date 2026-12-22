@@ -1,0 +1,1644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双色球摇奖机 · p5.js</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #03050c; }
+  body { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif; color: #e8eefc; }
+  canvas { display: block; }
+
+  /* ---------- 底部开奖号码栏 ---------- */
+  #resultBar {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(880px, calc(100vw - 28px));
+    box-sizing: border-box; padding: 12px 22px 10px; border-radius: 20px;
+    background: linear-gradient(180deg, rgba(18,26,46,0.84), rgba(8,12,24,0.88));
+    border: 1px solid rgba(130,170,255,0.20);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.07);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    display: flex; flex-direction: column; gap: 3px;
+    user-select: none; -webkit-user-select: none; z-index: 10;
+  }
+  .rb-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .rb-label { font-size: 13px; letter-spacing: 3px; color: #93a7cc; font-weight: 600; }
+  .rb-sub { font-size: 12px; color: #6f84ab; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rb-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+  .rb-nums { display: flex; align-items: baseline; gap: 8px; cursor: pointer; padding: 2px 0; transition: filter .2s; }
+  .rb-nums:hover { filter: brightness(1.16); }
+  .num {
+    font-family: "DIN Alternate", "Bahnschrift", "Arial", sans-serif;
+    font-weight: 800; font-size: 42px; line-height: 1.05; letter-spacing: 1px;
+    display: inline-block; min-width: 1.95ch; text-align: center;
+  }
+  .num.red { color: #ff5f68; text-shadow: 0 0 22px rgba(255,70,85,0.45); }
+  .num.blue { color: #4fa6ff; text-shadow: 0 0 22px rgba(60,140,255,0.5); }
+  .num.ph { color: rgba(160,180,215,0.22); text-shadow: none; }
+  .num.pop { animation: numpop .5s cubic-bezier(.2,1.5,.4,1) both; }
+  @keyframes numpop {
+    0% { transform: scale(.5) translateY(-6px); opacity: .15; }
+    100% { transform: scale(1) translateY(0); opacity: 1; }
+  }
+  .plus {
+    font-family: "Arial", sans-serif; font-weight: 700; font-size: 32px;
+    color: rgba(190,206,235,0.6); margin: 0 4px;
+  }
+  .copy-btn {
+    flex: 0 0 auto; border: 0; cursor: pointer; padding: 11px 20px; border-radius: 12px;
+    font-size: 15px; font-weight: 700; letter-spacing: 1px; color: #fff; font-family: inherit;
+    background: linear-gradient(135deg, #ff6a70, #e02532 55%, #b3121f);
+    box-shadow: 0 8px 20px rgba(220,40,55,0.35), inset 0 1px 0 rgba(255,255,255,0.32);
+    transition: transform .12s, filter .15s, background .25s, box-shadow .25s;
+  }
+  .copy-btn:hover { filter: brightness(1.12); }
+  .copy-btn:active { transform: translateY(1px) scale(.98); }
+  .copy-btn.ok {
+    background: linear-gradient(135deg, #3ddc97, #149e6b);
+    box-shadow: 0 8px 20px rgba(30,180,120,0.35), inset 0 1px 0 rgba(255,255,255,0.3);
+  }
+  .rb-tip { font-size: 11px; color: #5d7196; letter-spacing: .5px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 146px; transform: translate(-50%, 10px); opacity: 0;
+    pointer-events: none; padding: 9px 18px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    color: #eaf2ff; background: rgba(24,36,60,0.94); border: 1px solid rgba(140,180,255,0.28);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45); transition: all .28s; white-space: nowrap; z-index: 20;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 640px) {
+    #resultBar { padding: 10px 14px 8px; }
+    .num { font-size: 30px; }
+    .plus { font-size: 24px; }
+    .copy-btn { padding: 9px 14px; font-size: 13px; }
+    .rb-nums { gap: 4px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="resultBar">
+  <div class="rb-top">
+    <span class="rb-label">开 奖 号 码</span>
+    <span class="rb-sub" id="rbSub">点击中间红色按钮开始摇奖</span>
+  </div>
+  <div class="rb-row">
+    <div class="rb-nums" id="rbNums" title="点击复制整串号码"></div>
+    <button class="copy-btn" id="copyBtn" type="button">复制号码</button>
+  </div>
+  <div class="rb-tip">点击号码或按钮可整串复制</div>
+</div>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+<script>window.p5 || document.write('<script src="https://unpkg.com/p5@1.9.0/lib/p5.min.js"><\/script>');</script>
+<script>
+'use strict';
+
+/* ============================================================
+   几何 / 配色常量（逻辑坐标系 1200 x 720，整体自适应缩放）
+   ============================================================ */
+const W = 1200, H = 720;
+const PI2 = Math.PI * 2;
+
+const BR = 20;                 // 球内摇奖球半径
+const SLOT_R = 30;             // 托盘展示球半径
+const GRAV = 1500;
+const DUR_SHAKE = 2.8;         // 摇奖时长
+const GATE_HW = 25;            // 球体底部出球闸口的半宽
+
+const SPH_R = 178;             // 玻璃球半径
+const NECK_H = 42;             // 球体下方玻璃颈长度
+const SLOT_Y = 606;            // 托盘展示球圆心 y
+const TRAY_TOP = 636;          // 托盘顶面 y
+
+const RED_CX = 345, BLUE_CX = 855, SPH_CY = 288;
+const RED_SLOTS = [175, 243, 311, 379, 447, 515];
+const BLUE_SLOT = 855;
+const TRAYS = [
+  { x: 121, y: TRAY_TOP, w: 448, h: 26, kind: 'red',  label: '红球区 · 选 6' },
+  { x: 763, y: TRAY_TOP, w: 184, h: 26, kind: 'blue', label: '蓝球区 · 选 1' }
+];
+
+const BTN = { x: 600, y: 292, r: 46 };   // 中央红色按钮
+
+const G_SIZE = 120, G_R = 46;  // 摇奖球贴图画布尺寸 / 画布内球半径
+
+const FONT = '"PingFang SC","Microsoft YaHei","Noto Sans SC","Segoe UI",sans-serif';
+
+const STATUS_LABEL = { idle: '待机', shaking: '摇奖中', settling: '摇奖中', drawing: '出球中', done: '已完成' };
+const STATUS_COLOR = { idle: '#7f93b8', shaking: '#ffd166', settling: '#ffd166', drawing: '#5ad1ff', done: '#5fe39a' };
+const SUB_TEXT = {
+  idle: '点击中间红色按钮开始摇奖',
+  shaking: '摇奖中，请稍候…',
+  settling: '摇奖中，请稍候…',
+  drawing: '正在出球…',
+  done: '摇奖完成，点击按钮可再摇一注'
+};
+
+/* ============================================================
+   全局状态
+   ============================================================ */
+let view = { k: 1, ox: 0, oy: 0 };
+
+let spheres = [];
+let slots = [];
+let pickedReds = [];
+let pickedBlue = 0;
+
+let state = 'idle';     // idle | shaking | settling | drawing | done
+let stateT = 0;         // 当前阶段计时
+
+let drawnReds = [];     // 实际从出球口落出的红球（落出顺序）
+let nextRedT = 0.35;
+let nextBlueT = 1.15;
+let lastPlaceT = 0;
+
+let pressAnim = 0;
+let btnFlash = 0;
+let hoverBtn = false;
+
+let stars = [];
+let nebulas = [];
+
+let shadeGfx = null;
+let redGfx = [];
+let blueGfx = [];
+
+const el = {};
+let toastTimer = 0, copyTimer = 0;
+
+/* ============================================================
+   摇奖球
+   ============================================================ */
+class Ball {
+  constructor(num, x, y, kind, sp) {
+    this.num = num;
+    this.kind = kind;
+    this.sp = sp;
+    this.x = x; this.y = y;
+    this.vx = (Math.random() - 0.5) * 120;
+    this.vy = (Math.random() - 0.5) * 120;
+    this.r = BR;
+    this.rot = Math.random() * PI2;
+    this.state = 'in';       // in | suck | fall | placed
+    this.slot = -1;
+    this.gfx = kind === 'red' ? redGfx[num] : blueGfx[num];
+    this.anim = null;
+    this.popT = 99;
+  }
+}
+
+/* ============================================================
+   p5 生命周期
+   ============================================================ */
+function setup() {
+  createCanvas(windowWidth, windowHeight);
+  computeView();
+  buildBackground();
+  shadeGfx = makeShade();
+  buildBallGraphics();
+  resetMachine();
+  initDOM();
+  preRun(720);
+}
+
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+  computeView();
+}
+
+function computeView() {
+  const reserve = 140;
+  const availH = Math.max(240, windowHeight - reserve);
+  const k = Math.min(windowWidth / W, availH / H) * 0.985;
+  view.k = Math.max(0.15, k);
+  view.ox = (windowWidth - W * view.k) / 2;
+  view.oy = (availH - H * view.k) / 2;
+}
+
+function toLocal(px, py) {
+  return { x: (px - view.ox) / view.k, y: (py - view.oy) / view.k };
+}
+
+/* ============================================================
+   通用小工具
+   ============================================================ */
+function rr(ctx, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function easeInOutQuad(u) {
+  return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+}
+
+function bez3(a, b, c, d, t) {
+  const u = 1 - t;
+  return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+}
+
+function mix(a, b, t) { return a + (b - a) * t; }
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+/* ============================================================
+   背景：虚空星云 + 星点
+   ============================================================ */
+function buildBackground() {
+  stars = [];
+  for (let i = 0; i < 340; i++) {
+    const rnd = Math.random();
+    stars.push({
+      x: Math.random(), y: Math.random(),
+      r: 0.4 + Math.pow(Math.random(), 2.2) * 1.7,
+      a: 0.22 + Math.random() * 0.6,
+      sp: 0.35 + Math.random() * 1.8,
+      ph: Math.random() * PI2,
+      big: Math.random() < 0.05,
+      col: rnd < 0.22 ? '170,200,255' : rnd < 0.38 ? '255,225,195' : '232,238,255'
+    });
+  }
+  nebulas = [
+    { x: 0.18, y: 0.26, r: 0.52, c0: 'rgba(210,60,80,0.13)', c1: 'rgba(120,30,60,0.05)', sp: 0.05, amp: 0.02, ph: 0 },
+    { x: 0.80, y: 0.30, r: 0.52, c0: 'rgba(50,110,230,0.18)', c1: 'rgba(30,60,160,0.06)', sp: 0.04, amp: 0.02, ph: 2 },
+    { x: 0.52, y: 0.08, r: 0.40, c0: 'rgba(90,60,190,0.13)', c1: 'rgba(50,30,120,0.05)', sp: 0.06, amp: 0.015, ph: 4 },
+    { x: 0.10, y: 0.88, r: 0.36, c0: 'rgba(40,90,180,0.10)', c1: 'rgba(20,50,110,0.04)', sp: 0.05, amp: 0.02, ph: 1 }
+  ];
+}
+
+function drawBackground(t) {
+  const ctx = drawingContext;
+  const w = width, h = height;
+  ctx.save();
+  ctx.fillStyle = '#03050c';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (const n of nebulas) {
+    const nx = n.x * w + Math.sin(t * n.sp + n.ph) * n.amp * w;
+    const ny = n.y * h + Math.cos(t * n.sp * 0.8 + n.ph) * n.amp * h;
+    const nr = n.r * Math.max(w, h);
+    const g = ctx.createRadialGradient(nx, ny, 0, nx, ny, nr);
+    g.addColorStop(0, n.c0);
+    g.addColorStop(0.45, n.c1);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+
+  for (const s of stars) {
+    const tw = 0.55 + 0.45 * Math.sin(t * s.sp + s.ph);
+    const a = s.a * tw;
+    if (a <= 0.02) continue;
+    const sx = s.x * w, sy = s.y * h;
+    ctx.fillStyle = 'rgba(' + s.col + ',' + a.toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.arc(sx, sy, s.r, 0, PI2);
+    ctx.fill();
+    if (s.big) {
+      const len = s.r * 7 * tw;
+      ctx.strokeStyle = 'rgba(' + s.col + ',' + (a * 0.32).toFixed(3) + ')';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx - len, sy); ctx.lineTo(sx + len, sy);
+      ctx.moveTo(sx, sy - len); ctx.lineTo(sx, sy + len);
+      ctx.stroke();
+    }
+  }
+
+  const vg = ctx.createRadialGradient(w * 0.5, h * 0.47, Math.min(w, h) * 0.28, w * 0.5, h * 0.47, Math.max(w, h) * 0.8);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
+/* ============================================================
+   摇奖球贴图：红/蓝底 + 白色圆斑 + 黑色数字（离屏预渲染）
+   ============================================================ */
+function makeBallTexture(num, kind) {
+  const g = createGraphics(G_SIZE, G_SIZE);
+  g.pixelDensity(2);
+  const c = g.drawingContext;
+  c.clearRect(0, 0, G_SIZE, G_SIZE);
+
+  const cx = G_SIZE / 2, cy = G_SIZE / 2, r = G_R;
+  const isRed = kind === 'red';
+  const cols = isRed ? ['#ff5a64', '#e01f2e', '#ae0f1d'] : ['#5fa8ff', '#196ef0', '#0c44b2'];
+
+  c.save();
+  c.beginPath(); c.arc(cx, cy, r, 0, PI2); c.clip();
+
+  // 球体底色
+  const bg = c.createRadialGradient(cx - r * 0.3, cy - r * 0.34, r * 0.1, cx, cy, r * 1.02);
+  bg.addColorStop(0, cols[0]);
+  bg.addColorStop(0.5, cols[1]);
+  bg.addColorStop(1, cols[2]);
+  c.fillStyle = bg;
+  c.fillRect(0, 0, G_SIZE, G_SIZE);
+
+  // 白色圆斑布局（中心 1 个 + 内圈 6 个 + 外圈 6 个，随号码错开，斑与斑之间留出底色缝隙）
+  const seed = num * 2.399 + (isRed ? 0.4 : 1.9);
+  const patches = [];
+  patches.push({ x: cx + Math.cos(seed) * r * 0.05, y: cy + Math.sin(seed) * r * 0.05, pr: r * 0.37 });
+  for (let k = 0; k < 6; k++) {
+    const a = seed + k * (PI2 / 6) + 0.06 * Math.sin(seed * 3 + k * 2.1);
+    patches.push({ x: cx + Math.cos(a) * r * 0.96, y: cy + Math.sin(a) * r * 0.96, pr: r * 0.33 });
+  }
+  for (let k = 0; k < 6; k++) {
+    const a = seed + PI2 / 12 + k * (PI2 / 6);
+    patches.push({ x: cx + Math.cos(a) * r * 1.30, y: cy + Math.sin(a) * r * 1.30, pr: r * 0.31 });
+  }
+
+  const label = String(num);
+  for (const p of patches) {
+    // 圆斑之间的深色缝隙
+    c.beginPath(); c.arc(p.x, p.y, p.pr + r * 0.045, 0, PI2);
+    c.fillStyle = 'rgba(30,0,6,0.32)';
+    c.fill();
+
+    // 白底圆斑
+    c.beginPath(); c.arc(p.x, p.y, p.pr, 0, PI2);
+    const wg = c.createRadialGradient(p.x - p.pr * 0.3, p.y - p.pr * 0.35, p.pr * 0.1, p.x, p.y, p.pr * 1.05);
+    wg.addColorStop(0, '#ffffff');
+    wg.addColorStop(0.68, '#fbf9f4');
+    wg.addColorStop(1, '#e4e0d6');
+    c.fillStyle = wg;
+    c.fill();
+    c.lineWidth = r * 0.026;
+    c.strokeStyle = 'rgba(30,12,12,0.28)';
+    c.stroke();
+
+    // 黑色数字
+    c.save();
+    c.beginPath(); c.arc(p.x, p.y, p.pr - r * 0.015, 0, PI2); c.clip();
+    const fs = p.pr * (label.length > 1 ? 1.20 : 1.44);
+    c.font = '900 ' + fs.toFixed(1) + 'px "Arial Black","Arial",sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#0f1013';
+    c.translate(p.x, p.y + fs * 0.04);
+    c.scale(0.86, 1);
+    c.fillText(label, 0, 0);
+    c.restore();
+  }
+
+  c.restore();
+
+  // 外缘描边
+  c.beginPath(); c.arc(cx, cy, r - 0.8, 0, PI2);
+  c.strokeStyle = 'rgba(0,0,0,0.5)';
+  c.lineWidth = 1.6;
+  c.stroke();
+
+  return g;
+}
+
+// 静态光照层（不随球旋转）：高光 + 暗部 + 底部反光
+function makeShade() {
+  const g = createGraphics(G_SIZE, G_SIZE);
+  g.pixelDensity(2);
+  const c = g.drawingContext;
+  c.clearRect(0, 0, G_SIZE, G_SIZE);
+  const cx = G_SIZE / 2, cy = G_SIZE / 2, r = G_R;
+
+  c.save();
+  c.beginPath(); c.arc(cx, cy, r, 0, PI2); c.clip();
+
+  const gg = c.createRadialGradient(cx - r * 0.36, cy - r * 0.40, r * 0.05, cx - r * 0.05, cy - r * 0.05, r * 1.35);
+  gg.addColorStop(0, 'rgba(255,255,255,0.26)');
+  gg.addColorStop(0.22, 'rgba(255,255,255,0.05)');
+  gg.addColorStop(0.55, 'rgba(255,255,255,0)');
+  gg.addColorStop(0.78, 'rgba(0,0,0,0.15)');
+  gg.addColorStop(1, 'rgba(0,0,0,0.60)');
+  c.fillStyle = gg;
+  c.fillRect(0, 0, G_SIZE, G_SIZE);
+
+  // 左上高光
+  const hg = c.createRadialGradient(cx - r * 0.40, cy - r * 0.46, 1, cx - r * 0.40, cy - r * 0.46, r * 0.42);
+  hg.addColorStop(0, 'rgba(255,255,255,0.70)');
+  hg.addColorStop(0.5, 'rgba(255,255,255,0.16)');
+  hg.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = hg;
+  c.beginPath();
+  c.ellipse(cx - r * 0.34, cy - r * 0.42, r * 0.34, r * 0.20, -0.62, 0, PI2);
+  c.fill();
+
+  // 底部环境反光
+  c.beginPath();
+  c.arc(cx, cy, r * 0.86, 0.35, Math.PI - 0.35);
+  c.strokeStyle = 'rgba(255,255,255,0.14)';
+  c.lineWidth = r * 0.09;
+  c.stroke();
+  c.restore();
+
+  c.beginPath(); c.arc(cx, cy, r - 0.8, 0, PI2);
+  c.strokeStyle = 'rgba(0,0,0,0.5)';
+  c.lineWidth = 1.6;
+  c.stroke();
+  return g;
+}
+
+function buildBallGraphics() {
+  redGfx = [];
+  for (let n = 1; n <= 33; n++) redGfx[n] = makeBallTexture(n, 'red');
+  blueGfx = [];
+  for (let n = 1; n <= 16; n++) blueGfx[n] = makeBallTexture(n, 'blue');
+}
+
+/* ============================================================
+   机器初始化
+   ============================================================ */
+function makeSphere(cx, cy, kind, count) {
+  const sp = {
+    cx: cx, cy: cy, R: SPH_R, rIn: SPH_R - BR - 2, kind: kind,
+    balls: [], shakeAmt: 0, dust: [],
+    gateOpen: false, gateT: 0
+  };
+  for (let n = 1; n <= count; n++) {
+    const ang = Math.random() * PI2;
+    const rad = Math.sqrt(Math.random()) * (sp.rIn - 16);
+    sp.balls.push(new Ball(n, cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, kind, sp));
+  }
+  return sp;
+}
+
+function resetMachine() {
+  spheres = [
+    makeSphere(RED_CX, SPH_CY, 'red', 33),
+    makeSphere(BLUE_CX, SPH_CY, 'blue', 16)
+  ];
+
+  slots = [];
+  RED_SLOTS.forEach(function (x, i) {
+    slots.push({ x: x, y: SLOT_Y, kind: 'red', idx: i, filled: false, num: 0, glow: 0, popT: 99 });
+  });
+  slots.push({ x: BLUE_SLOT, y: SLOT_Y, kind: 'blue', idx: 0, filled: false, num: 0, glow: 0, popT: 99 });
+
+  pickedReds = [];
+  pickedBlue = 0;
+  drawnReds = [];
+  nextRedT = 0.35;
+  nextBlueT = 1.15;
+  lastPlaceT = 0;
+  for (const sp of spheres) { sp.gateOpen = false; sp.gateT = 0; }
+  state = 'idle';
+  stateT = 0;
+  pressAnim = 0;
+  btnFlash = 0;
+}
+
+function preRun(steps) {
+  const h = 1 / 120;
+  for (let i = 0; i < steps; i++) stepPhysics(h);
+}
+
+function slotOf(kind, idx) {
+  for (const s of slots) if (s.kind === kind && s.idx === idx) return s;
+  return null;
+}
+
+function allPlaced() {
+  for (const s of slots) if (!s.filled) return false;
+  return true;
+}
+
+/* ============================================================
+   物理：重力 / 搅拌气流 / 球球碰撞 / 器壁碰撞
+   ============================================================ */
+function stepPhysics(h) {
+  const nt = millis() * 0.0004;
+
+  for (const sp of spheres) {
+    const cx = sp.cx, cy = sp.cy, sh = sp.shakeAmt, R = sp.R;
+    const balls = sp.balls;
+
+    // ---- 外力 ----
+    for (const b of balls) {
+      if (b.state !== 'in') continue;
+
+      b.vy += GRAV * (1 - 0.32 * sh) * h;
+
+      // 开闸时的出球口吸力：把底部球群往出口聚拢
+      if (sp.gateOpen) {
+        const gdx = cx - b.x;
+        if (b.y > cy + R * 0.25) {
+          b.vx += gdx * 16 * h;
+          b.vy += Math.max(0, (cy + R - 4) - b.y) * 6 * h;
+        }
+        // 出口两侧的球往外让位，把中间通道让出来
+        if (b.y > cy + R * 0.5 && Math.abs(gdx) < 72) {
+          b.vx += (gdx >= 0 ? -1 : 1) * 2600 * h;
+        }
+        // 出口正上方的球往下推
+        if (Math.abs(gdx) < 34) b.vy += 5200 * h;
+        // 抖动防止球群卡死
+        b.vx += (Math.random() - 0.5) * 1600 * h;
+        b.vy += (Math.random() - 0.5) * 1000 * h;
+      }
+
+      if (sh > 0.002) {
+        const dx = b.x - cx, dy = b.y - cy;
+        const d = Math.hypot(dx, dy) || 1;
+
+        // 顺时针涡流
+        const tx = -dy / d, ty = dx / d;
+        const tang = 1250 * sh * (1 - 0.62 * d / R);
+        b.vx += tx * tang * h;
+        b.vy += ty * tang * h;
+
+        // 底部风口把球吹起
+        if (dy > 16) {
+          b.vy -= 4300 * sh * (0.62 + 0.38 * Math.min(1, (dy - 16) / 90)) * h;
+        }
+
+        // 湍流噪声
+        const ang = noise(b.x * 0.007, b.y * 0.007, nt) * Math.PI * 4;
+        const turb = 1500 * sh;
+        b.vx += Math.cos(ang) * turb * h;
+        b.vy += Math.sin(ang) * turb * h;
+
+        // 随机乱流
+        const jit = 2300 * sh;
+        b.vx += (Math.random() - 0.5) * jit * h;
+        b.vy += (Math.random() - 0.5) * jit * h;
+      }
+
+      const damp = 1 - (0.24 + 0.30 * sh) * h;
+      b.vx *= damp;
+      b.vy *= damp;
+
+      const spd = Math.hypot(b.vx, b.vy);
+      if (spd > 1900) { b.vx *= 1900 / spd; b.vy *= 1900 / spd; }
+    }
+
+    // ---- 球与球碰撞 ----
+    const D = BR * 2;
+    for (let i = 0; i < balls.length; i++) {
+      const a = balls[i];
+      if (a.state !== 'in') continue;
+      for (let j = i + 1; j < balls.length; j++) {
+        const b = balls[j];
+        if (b.state !== 'in') continue;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= D * D || d2 < 1e-6) continue;
+        const d = Math.sqrt(d2);
+        const nx = dx / d, ny = dy / d;
+        const ov = (D - d) * 0.5;
+        a.x -= nx * ov; a.y -= ny * ov;
+        b.x += nx * ov; b.y += ny * ov;
+
+        const rvx = b.vx - a.vx, rvy = b.vy - a.vy;
+        const vn = rvx * nx + rvy * ny;
+        if (vn < 0) {
+          const jn = -(1 + 0.78) * vn * 0.5;
+          a.vx -= jn * nx; a.vy -= jn * ny;
+          b.vx += jn * nx; b.vy += jn * ny;
+        }
+      }
+    }
+
+    // ---- 积分 + 器壁碰撞 ----
+    for (const b of balls) {
+      if (b.state !== 'in') continue;
+      b.x += b.vx * h;
+      b.y += b.vy * h;
+
+      const dx = b.x - cx, dy = b.y - cy;
+      const d = Math.hypot(dx, dy) || 1;
+      const inGate = sp.gateOpen && Math.abs(dx) < GATE_HW && dy > 0;
+      if (!inGate && d > sp.rIn) {
+        const nx = dx / d, ny = dy / d;
+        b.x = cx + nx * sp.rIn;
+        b.y = cy + ny * sp.rIn;
+        const vn = b.vx * nx + b.vy * ny;
+        if (vn > 0) {
+          b.vx -= 1.54 * vn * nx;
+          b.vy -= 1.54 * vn * ny;
+          const tx = -ny, ty = nx;
+          const vt = b.vx * tx + b.vy * ty;
+          b.vx -= vt * 0.08 * tx;
+          b.vy -= vt * 0.08 * ty;
+        }
+      }
+
+      // 滚动感
+      b.rot += (b.vx / b.r) * h * 0.85;
+    }
+
+    // 闸口放行：有球从底部出口落下，即为被选中的球
+    if (sp.gateOpen) {
+      let best = null;
+      for (const b of balls) {
+        if (b.state !== 'in') continue;
+        if (Math.abs(b.x - cx) < GATE_HW + 2 && b.y > cy + sp.R - 21) {
+          if (!best || b.y > best.y) best = b;
+        }
+      }
+      if (best) captureBall(sp, best);
+    }
+  }
+}
+
+function maxSpeed() {
+  let m = 0;
+  for (const sp of spheres) {
+    for (const b of sp.balls) {
+      if (b.state !== 'in') continue;
+      const s = Math.hypot(b.vx, b.vy);
+      if (s > m) m = s;
+    }
+  }
+  return m;
+}
+
+/* ============================================================
+   状态推进
+   ============================================================ */
+function updateSim(dt) {
+  stateT += dt;
+  pressAnim *= Math.exp(-9 * dt);
+  btnFlash *= Math.exp(-3.2 * dt);
+
+  if (state === 'shaking' && stateT >= DUR_SHAKE) {
+    state = 'settling';
+    stateT = 0;
+    updateDOMState();
+  }
+  if (state === 'settling') {
+    if (stateT > 1.15 || (stateT > 0.4 && maxSpeed() < 80)) beginDraw();
+  }
+  if (state === 'drawing') {
+    const spR = spheres[0], spB = spheres[1];
+    // 按节奏打开底部出球闸口，让球靠自身重力和物理碰撞从出球口掉出来
+    if (drawnReds.length < 6 && !spR.gateOpen && stateT >= nextRedT) {
+      spR.gateOpen = true; spR.gateT = stateT;
+    }
+    if (pickedBlue === 0 && !spB.gateOpen && stateT >= nextBlueT) {
+      spB.gateOpen = true; spB.gateT = stateT;
+    }
+    if (allPlaced() && stateT - lastPlaceT > 0.9) {
+      state = 'done';
+      stateT = 0;
+      updateDOMState();
+    }
+  }
+
+  // 摇动强度
+  for (const sp of spheres) {
+    if (state === 'shaking') {
+      sp.shakeAmt += (1 - sp.shakeAmt) * (1 - Math.exp(-6 * dt));
+    } else {
+      sp.shakeAmt *= Math.exp(-5 * dt);
+      if (sp.shakeAmt < 0.002) sp.shakeAmt = 0;
+    }
+  }
+
+  // 物理子步
+  const steps = 3;
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) stepPhysics(h);
+
+  updateAnims(dt);
+  updateDust(dt);
+
+  for (const s of slots) {
+    if (s.filled) s.glow = Math.max(0.35, s.glow - dt * 1.4);
+    s.popT += dt;
+  }
+  for (const sp of spheres) {
+    for (const b of sp.balls) b.popT += dt;
+  }
+}
+
+/* ============================================================
+   开奖流程
+   ============================================================ */
+function startRound() {
+  if (!(state === 'idle' || state === 'done')) return;
+
+  // 把上一轮落在托盘里的球收回玻璃球
+  if (state === 'done') {
+    for (const sp of spheres) {
+      for (const b of sp.balls) {
+        if (b.state === 'placed') reinsert(b);
+      }
+    }
+  }
+
+  for (const s of slots) {
+    s.filled = false; s.num = 0; s.glow = 0; s.popT = 99;
+  }
+  pickedReds = [];
+  pickedBlue = 0;
+  drawnReds = [];
+  nextRedT = 0.35;
+  nextBlueT = 1.15;
+  lastPlaceT = 0;
+  for (const sp of spheres) { sp.gateOpen = false; sp.gateT = 0; }
+
+  if (el.nums) resetNumDOM();
+
+  state = 'shaking';
+  stateT = 0;
+  pressAnim = 1;
+  btnFlash = 1;
+  updateDOMState();
+}
+
+function reinsert(b) {
+  const sp = b.sp;
+  b.state = 'in';
+  b.slot = -1;
+  b.r = BR;
+  b.x = sp.cx + (Math.random() - 0.5) * 90;
+  b.y = sp.cy - 20 + (Math.random() - 0.5) * 60;
+  b.vx = (Math.random() - 0.5) * 220;
+  b.vy = (Math.random() - 0.5) * 220;
+  b.anim = null;
+  b.popT = 99;
+}
+
+function beginDraw() {
+  state = 'drawing';
+  stateT = 0;
+
+  pickedReds = [];
+  pickedBlue = 0;
+  drawnReds = [];
+  nextRedT = 0.35;
+  nextBlueT = 1.15;
+  lastPlaceT = stateT;
+  for (const sp of spheres) { sp.gateOpen = false; sp.gateT = 0; }
+  updateDOMState();
+}
+
+// 球从底部出球口落出：哪颗球落出来，哪颗就是被选中的号码
+function captureBall(sp, b) {
+  sp.gateOpen = false;
+  const slotIdx = sp.kind === 'red' ? drawnReds.length : 0;
+  const s = slotOf(sp.kind, slotIdx);
+  if (!s) return;
+
+  if (sp.kind === 'red') {
+    drawnReds.push(b.num);
+    pickedReds = drawnReds.slice().sort(function (x, y) { return x - y; });
+    revealRed(b.num);
+    nextRedT = stateT + 0.46;
+  } else {
+    pickedBlue = b.num;
+    revealBlue(b.num);
+  }
+
+  const exitY = sp.cy + sp.R + NECK_H - 12;
+  b.state = 'fall';
+  b.slot = slotIdx;
+  b.anim = {
+    t: 0, dur: 0.62,
+    p0: { x: b.x, y: b.y },
+    p1: { x: sp.cx, y: exitY + 34 },
+    p2: { x: s.x, y: s.y - 52 },
+    p3: { x: s.x, y: s.y },
+    r0: BR, r1: SLOT_R,
+    slot: slotIdx
+  };
+}
+
+function placeBall(b, slotIdx) {
+  const sp = b.sp;
+  const s = slotOf(sp.kind, slotIdx);
+  if (!s) return;
+  b.state = 'placed';
+  b.x = s.x;
+  b.y = s.y;
+  b.r = SLOT_R;
+  b.popT = 0;
+  b.anim = null;
+  s.filled = true;
+  s.num = b.num;
+  s.glow = 1;
+  s.popT = 0;
+  lastPlaceT = stateT;
+}
+
+function updateAnims(dt) {
+  for (const sp of spheres) {
+    for (const b of sp.balls) {
+      if (b.state !== 'fall') continue;
+      const a = b.anim;
+      if (!a) continue;
+      a.t += dt;
+      const u = Math.min(1, a.t / a.dur);
+      const e = easeInOutQuad(u);
+      const nx = bez3(a.p0.x, a.p1.x, a.p2.x, a.p3.x, e);
+      const ny = bez3(a.p0.y, a.p1.y, a.p2.y, a.p3.y, e);
+      b.rot += (nx - b.x) / b.r * 0.9;
+      b.x = nx;
+      b.y = ny;
+      if (a.r1 !== a.r0) b.r = mix(a.r0, a.r1, e);
+      if (u >= 1) placeBall(b, a.slot);
+    }
+  }
+}
+
+/* ============================================================
+   气流尘埃粒子
+   ============================================================ */
+function updateDust(dt) {
+  for (const sp of spheres) {
+    if (sp.shakeAmt > 0.15 && Math.random() < 0.5 * sp.shakeAmt) {
+      sp.dust.push({
+        x: sp.cx + (Math.random() - 0.5) * 90,
+        y: sp.cy + sp.R - 26 + Math.random() * 10,
+        vx: (Math.random() - 0.5) * 110,
+        vy: -100 - Math.random() * 190,
+        life: 1,
+        r: 1.2 + Math.random() * 2.2
+      });
+    }
+    for (let i = sp.dust.length - 1; i >= 0; i--) {
+      const p = sp.dust[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt * 1.5;
+      if (p.life <= 0) sp.dust.splice(i, 1);
+    }
+  }
+}
+
+function drawDust(sp) {
+  if (!sp.dust.length) return;
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of sp.dust) {
+    const a = Math.max(0, p.life) * 0.55;
+    ctx.fillStyle = 'rgba(160,210,255,' + a.toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, PI2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/* ============================================================
+   主循环
+   ============================================================ */
+function draw() {
+  const t = millis() / 1000;
+  const dt = Math.min(deltaTime / 1000, 0.05);
+
+  drawBackground(t);
+
+  // 鼠标悬停按钮检测
+  const m = toLocal(mouseX, mouseY);
+  const enabled = (state === 'idle' || state === 'done');
+  hoverBtn = enabled && Math.hypot(m.x - BTN.x, m.y - BTN.y) < 58;
+  if (document.body && document.body.style) {
+    const cur = hoverBtn ? 'pointer' : 'default';
+    if (document.body.style.cursor !== cur) document.body.style.cursor = cur;
+  }
+
+  push();
+  translate(view.ox, view.oy);
+  scale(view.k);
+  updateSim(dt);
+  renderScene(t);
+  pop();
+}
+
+function mousePressed() {
+  const m = toLocal(mouseX, mouseY);
+  if (Math.hypot(m.x - BTN.x, m.y - BTN.y) < 58) {
+    startRound();
+    return false;
+  }
+  return true;
+}
+
+function touchStarted() {
+  const m = toLocal(mouseX, mouseY);
+  if (Math.hypot(m.x - BTN.x, m.y - BTN.y) < 58) startRound();
+  return false;
+}
+
+function keyPressed() {
+  if (key === ' ' || keyCode === 32 || key === 'Enter') {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    startRound();
+    return false;
+  }
+}
+
+/* ============================================================
+   场景渲染
+   ============================================================ */
+function renderScene(t) {
+  // 底部氛围光
+  drawGroundGlow();
+
+  // 两个玻璃球
+  for (const sp of spheres) drawSphere(sp, t);
+
+  // 托盘
+  for (const tr of TRAYS) drawTray(tr);
+
+  // 托盘上已落位的球
+  for (const sp of spheres) {
+    for (const b of sp.balls) {
+      if (b.state === 'placed') drawBall(b);
+    }
+  }
+
+  // 落位扩散光环
+  drawSlotPops();
+
+  // 托盘前挡玻璃
+  for (const tr of TRAYS) drawTrayLip(tr);
+
+  // 下落中的球
+  drawAirBalls();
+
+  // 中央红色按钮
+  drawButton(t);
+
+  // 标题 / 状态
+  drawHeader(t);
+}
+
+function drawGroundGlow() {
+  const ctx = drawingContext;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const tr of TRAYS) {
+    const cxp = tr.x + tr.w / 2;
+    const g = ctx.createRadialGradient(cxp, tr.y + tr.h + 10, 10, cxp, tr.y + tr.h + 10, tr.w * 0.66);
+    g.addColorStop(0, tr.kind === 'red' ? 'rgba(255,70,85,0.15)' : 'rgba(60,140,255,0.19)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cxp, tr.y + tr.h + 8, tr.w * 0.66, 40, 0, 0, PI2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawSphere(sp, t) {
+  const ctx = drawingContext;
+  const cx = sp.cx, cy = sp.cy, R = sp.R;
+  const warm = sp.kind === 'red';
+  const tint = warm ? '255,92,102' : '84,152,255';
+
+  // 外发光
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const ga = 0.13 + sp.shakeAmt * 0.24;
+  let g = ctx.createRadialGradient(cx, cy, R * 0.55, cx, cy, R * 1.55);
+  g.addColorStop(0, 'rgba(' + tint + ',' + ga.toFixed(3) + ')');
+  g.addColorStop(0.55, 'rgba(' + tint + ',' + (ga * 0.35).toFixed(3) + ')');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, R * 1.55, 0, PI2); ctx.fill();
+  ctx.restore();
+
+  // 球内底色
+  g = ctx.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.1, cx, cy, R);
+  g.addColorStop(0, warm ? 'rgba(255,150,150,0.06)' : 'rgba(130,180,255,0.06)');
+  g.addColorStop(0.7, 'rgba(40,60,120,0.06)');
+  g.addColorStop(1, 'rgba(10,18,44,0.20)');
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI2);
+  ctx.fillStyle = g; ctx.fill();
+
+  // 摇动涡流 + 气流尘埃
+  if (sp.shakeAmt > 0.02) drawSwirl(sp, t);
+  drawDust(sp);
+
+  // 球内摇奖球
+  const inner = sp.balls.filter(function (b) { return b.state === 'in'; });
+  inner.sort(function (a, b) { return a.y - b.y; });
+  for (const b of inner) drawBall(b);
+
+  // 玻璃质感
+  drawGlass(cx, cy, R, sp.shakeAmt);
+  drawNeck(sp);
+  drawFunnelRing(sp);
+}
+
+function drawSwirl(sp, t) {
+  const ctx = drawingContext;
+  const cx = sp.cx, cy = sp.cy, R = sp.R;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 5; i++) {
+    const rr2 = R * (0.30 + i * 0.13);
+    const spd = 1.5 + i * 0.35;
+    const a0 = t * spd + i * 1.7 + (sp.kind === 'red' ? 0 : 1.1);
+    const arcLen = 0.55 + 0.3 * Math.sin(t * 2 + i);
+    ctx.beginPath();
+    ctx.arc(cx, cy, rr2, a0, a0 + arcLen);
+    ctx.strokeStyle = 'rgba(190,220,255,' + (0.11 * sp.shakeAmt).toFixed(3) + ')';
+    ctx.lineWidth = 11;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawGlass(cx, cy, R, sh) {
+  const ctx = drawingContext;
+  ctx.save();
+
+  // 球面质感
+  let g = ctx.createRadialGradient(cx - R * 0.30, cy - R * 0.35, R * 0.2, cx, cy, R);
+  g.addColorStop(0, 'rgba(255,255,255,0.05)');
+  g.addColorStop(0.55, 'rgba(160,210,255,0.015)');
+  g.addColorStop(1, 'rgba(100,170,255,0.09)');
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI2);
+  ctx.fillStyle = g; ctx.fill();
+
+  // 玻璃厚度
+  ctx.lineWidth = 14;
+  ctx.strokeStyle = 'rgba(130,190,255,0.045)';
+  ctx.beginPath(); ctx.arc(cx, cy, R - 8, 0, PI2); ctx.stroke();
+
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = 'rgba(120,180,255,0.20)';
+  ctx.beginPath(); ctx.arc(cx, cy, R - 1, 0, PI2); ctx.stroke();
+
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(200,232,255,0.50)';
+  ctx.beginPath(); ctx.arc(cx, cy, R - 2.6, 0, PI2); ctx.stroke();
+
+  // 外发光
+  ctx.save();
+  ctx.shadowColor = 'rgba(90,170,255,' + (0.5 + 0.35 * sh).toFixed(2) + ')';
+  ctx.shadowBlur = 22;
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(150,205,255,0.25)';
+  ctx.beginPath(); ctx.arc(cx, cy, R - 1, 0, PI2); ctx.stroke();
+  ctx.restore();
+
+  // 左上高光月牙
+  ctx.beginPath();
+  ctx.arc(cx, cy, R - 13, -2.62, -1.72);
+  ctx.arc(cx, cy, R - 36, -1.84, -2.55, true);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fill();
+
+  // 左侧小高光
+  ctx.beginPath();
+  ctx.arc(cx, cy, R - 12, -2.86, -2.70);
+  ctx.arc(cx, cy, R - 25, -2.72, -2.86, true);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fill();
+
+  // 左上亮点
+  const hx = cx - R * 0.52, hy = cy - R * 0.62;
+  const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, 16);
+  hg.addColorStop(0, 'rgba(255,255,255,0.45)');
+  hg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, 15, 8, -0.75, 0, PI2);
+  ctx.fillStyle = hg; ctx.fill();
+
+  // 右下反光弧
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(cx, cy, R - 10, 0.40, 1.15);
+  ctx.strokeStyle = 'rgba(180,220,255,0.16)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // 右侧竖向反光
+  ctx.beginPath();
+  ctx.arc(cx, cy, R - 22, 0.12, 0.34);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawNeck(sp) {
+  const ctx = drawingContext;
+  const cx = sp.cx, R = sp.R;
+  const topY = sp.cy + R - 14;
+  const botY = sp.cy + R + NECK_H;
+  ctx.save();
+
+  ctx.beginPath();
+  ctx.moveTo(cx - 42, topY);
+  ctx.quadraticCurveTo(cx - 30, topY + 18, cx - 24, botY);
+  ctx.lineTo(cx + 24, botY);
+  ctx.quadraticCurveTo(cx + 30, topY + 18, cx + 42, topY);
+  ctx.closePath();
+
+  const g = ctx.createLinearGradient(cx - 42, 0, cx + 42, 0);
+  g.addColorStop(0, 'rgba(130,185,255,0.20)');
+  g.addColorStop(0.28, 'rgba(210,235,255,0.05)');
+  g.addColorStop(0.72, 'rgba(120,170,255,0.04)');
+  g.addColorStop(1, 'rgba(70,120,220,0.20)');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = 'rgba(175,218,255,0.38)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  // 高光
+  ctx.beginPath();
+  ctx.moveTo(cx - 30, topY + 8);
+  ctx.quadraticCurveTo(cx - 22, topY + 22, cx - 17, botY - 6);
+  ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+  ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // 出球口
+  ctx.beginPath(); ctx.ellipse(cx, botY, 24, 5.5, 0, 0, PI2);
+  ctx.fillStyle = 'rgba(5,9,18,0.9)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(160,205,255,0.4)'; ctx.lineWidth = 1.2; ctx.stroke();
+
+  // 闸口开启时出球口泛光
+  if (sp.gateOpen) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const gg = ctx.createRadialGradient(cx, botY, 2, cx, botY, 42);
+    gg.addColorStop(0, sp.kind === 'red' ? 'rgba(255,120,120,0.55)' : 'rgba(120,180,255,0.60)');
+    gg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gg;
+    ctx.beginPath(); ctx.ellipse(cx, botY, 36, 14, 0, 0, PI2); ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawFunnelRing(sp) {
+  const ctx = drawingContext;
+  const cx = sp.cx;
+  const y = sp.cy + sp.R + NECK_H + 16;
+  ctx.save();
+
+  // 玻璃导流环
+  ctx.beginPath(); ctx.ellipse(cx, y, 66, 15, 0, 0, PI2);
+  ctx.fillStyle = 'rgba(110,160,255,0.05)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(165,210,255,0.26)'; ctx.lineWidth = 1.6; ctx.stroke();
+
+  ctx.beginPath(); ctx.ellipse(cx, y, 48, 10, 0, 0, PI2);
+  ctx.strokeStyle = 'rgba(165,210,255,0.13)'; ctx.lineWidth = 1.2; ctx.stroke();
+
+  // 前缘高光
+  ctx.beginPath(); ctx.ellipse(cx, y, 66, 15, 0, 0.18, Math.PI - 0.18);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.stroke();
+
+  ctx.restore();
+}
+
+/* ============================================================
+   摇奖球绘制
+   ============================================================ */
+function drawBall(b) {
+  const ctx = drawingContext;
+  let k = 1;
+  if (b.popT < 0.42) {
+    const u = b.popT / 0.42;
+    k = 1 + 0.13 * Math.sin(u * Math.PI);
+  }
+  const s = G_SIZE * (b.r / G_R) * k;
+  if (b.gfx && b.gfx.canvas) {
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.rot);
+    ctx.drawImage(b.gfx.canvas, -s / 2, -s / 2, s, s);
+    ctx.restore();
+  }
+  if (shadeGfx && shadeGfx.canvas) {
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.drawImage(shadeGfx.canvas, -s / 2, -s / 2, s, s);
+    ctx.restore();
+  }
+}
+
+function drawAirBalls() {
+  for (const sp of spheres) {
+    for (const b of sp.balls) {
+      if (b.state === 'fall') drawBall(b);
+    }
+  }
+}
+
+/* ============================================================
+   托盘 / 展示槽
+   ============================================================ */
+function drawTray(tr) {
+  const ctx = drawingContext;
+  const x = tr.x, y = tr.y, w = tr.w, h = tr.h;
+  ctx.save();
+
+  // 投影
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.6)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 12;
+  rr(ctx, x, y, w, h, h / 2);
+  ctx.fillStyle = '#0a101c';
+  ctx.fill();
+  ctx.restore();
+
+  // 主体
+  rr(ctx, x, y, w, h, h / 2);
+  const bg = ctx.createLinearGradient(0, y, 0, y + h);
+  bg.addColorStop(0, '#1d2b46');
+  bg.addColorStop(0.5, '#111b30');
+  bg.addColorStop(1, '#070c17');
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.strokeStyle = 'rgba(135,180,250,0.34)'; ctx.lineWidth = 1.4; ctx.stroke();
+
+  // 顶部高光条
+  rr(ctx, x + 16, y + 3, w - 32, 4, 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.13)'; ctx.fill();
+
+  // 槽位
+  for (const s of slots) {
+    if (s.x < x || s.x > x + w) continue;
+
+    // 空槽：极淡的托环
+    ctx.beginPath(); ctx.arc(s.x, s.y, SLOT_R + 2, 0, PI2);
+    ctx.fillStyle = 'rgba(8,12,22,0.30)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(150,195,255,0.15)'; ctx.lineWidth = 1.2;
+    if (ctx.setLineDash) ctx.setLineDash([4, 5]);
+    ctx.stroke();
+    if (ctx.setLineDash) ctx.setLineDash([]);
+
+    if (s.filled) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const ga = 0.22 + 0.30 * s.glow;
+      const gg = ctx.createRadialGradient(s.x, s.y, SLOT_R * 0.5, s.x, s.y, SLOT_R + 26);
+      gg.addColorStop(0, (s.kind === 'red' ? 'rgba(255,80,90,' : 'rgba(70,150,255,') + ga.toFixed(2) + ')');
+      gg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gg;
+      ctx.beginPath(); ctx.arc(s.x, s.y, SLOT_R + 26, 0, PI2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 区域标注
+  ctx.font = '600 12px ' + FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = tr.kind === 'red' ? 'rgba(255,130,138,0.66)' : 'rgba(120,180,255,0.72)';
+  ctx.fillText(tr.label, x + w / 2, y + h + 26);
+
+  ctx.restore();
+}
+
+function drawTrayLip(tr) {
+  const ctx = drawingContext;
+  const x = tr.x, y = tr.y, w = tr.w;
+  ctx.save();
+  rr(ctx, x + 4, y - 9, w - 8, 18, 9);
+  ctx.fillStyle = 'rgba(140,190,255,0.07)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(200,230,255,0.20)'; ctx.lineWidth = 1.1; ctx.stroke();
+
+  // 左端反光
+  ctx.beginPath();
+  ctx.moveTo(x + 24, y - 3); ctx.lineTo(x + 68, y - 3);
+  ctx.strokeStyle = 'rgba(255,255,255,0.32)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSlotPops() {
+  const ctx = drawingContext;
+  for (const s of slots) {
+    if (!s.filled || s.popT > 0.55) continue;
+    const u = s.popT / 0.55;
+    const c = s.kind === 'red' ? '255,110,118' : '110,180,255';
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, SLOT_R + 2 + u * 20, 0, PI2);
+    ctx.strokeStyle = 'rgba(' + c + ',' + ((1 - u) * 0.6).toFixed(3) + ')';
+    ctx.lineWidth = 2.5 * (1 - u) + 0.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/* ============================================================
+   中央红色按钮
+   ============================================================ */
+function drawButton(t) {
+  const ctx = drawingContext;
+  const enabled = (state === 'idle' || state === 'done');
+  const pulse = 0.5 + 0.5 * Math.sin(t * 2.6);
+  const sc = 1 - pressAnim * 0.07 + (hoverBtn ? 0.02 : 0);
+
+  ctx.save();
+  ctx.translate(BTN.x, BTN.y);
+
+  // 背景光环
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const hr = 118 + pulse * 10;
+  const ha = enabled ? 0.20 + 0.10 * pulse : 0.07 + 0.05 * pulse;
+  let hg = ctx.createRadialGradient(0, 0, 20, 0, 0, hr);
+  hg.addColorStop(0, 'rgba(255,68,80,' + ha.toFixed(3) + ')');
+  hg.addColorStop(0.55, 'rgba(255,50,70,' + (ha * 0.35).toFixed(3) + ')');
+  hg.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = hg;
+  ctx.beginPath(); ctx.arc(0, 0, hr, 0, PI2); ctx.fill();
+  ctx.restore();
+
+  // 外圈金属环
+  ctx.beginPath(); ctx.arc(0, 0, 56, 0, PI2);
+  const mg = ctx.createLinearGradient(-56, -56, 56, 56);
+  mg.addColorStop(0, '#39455c');
+  mg.addColorStop(0.3, '#a9bcd8');
+  mg.addColorStop(0.5, '#4a5870');
+  mg.addColorStop(0.75, '#151c2b');
+  mg.addColorStop(1, '#2c3648');
+  ctx.fillStyle = mg; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1.2; ctx.stroke();
+
+  // 内凹槽
+  ctx.beginPath(); ctx.arc(0, 0, 49, 0, PI2);
+  ctx.fillStyle = '#080d16'; ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 2; ctx.stroke();
+
+  // 按压扩散环
+  if (btnFlash > 0.02) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const fr = 50 + (1 - btnFlash) * 46;
+    ctx.beginPath(); ctx.arc(0, 0, fr, 0, PI2);
+    ctx.strokeStyle = 'rgba(255,110,110,' + (btnFlash * 0.55).toFixed(3) + ')';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 按钮主体
+  ctx.save();
+  ctx.scale(sc, sc);
+  ctx.beginPath(); ctx.arc(0, 0, 45, 0, PI2);
+  const bg = ctx.createRadialGradient(-15, -19, 4, 0, 4, 50);
+  if (enabled) {
+    bg.addColorStop(0, '#ff9a9e');
+    bg.addColorStop(0.35, '#f23c46');
+    bg.addColorStop(0.78, '#b3141f');
+    bg.addColorStop(1, '#6e0811');
+  } else {
+    bg.addColorStop(0, '#d98c90');
+    bg.addColorStop(0.4, '#a8444a');
+    bg.addColorStop(0.8, '#68222a');
+    bg.addColorStop(1, '#3d1118');
+  }
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,190,190,0.30)'; ctx.lineWidth = 1.4; ctx.stroke();
+
+  // 顶部高光 + 底部反光
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0, 0, 44, 0, PI2); ctx.clip();
+  ctx.beginPath(); ctx.ellipse(-7, -23, 28, 13, -0.22, 0, PI2);
+  ctx.fillStyle = 'rgba(255,255,255,' + (enabled ? 0.34 : 0.20).toFixed(2) + ')';
+  ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 4, 38, 0.35, Math.PI - 0.35);
+  ctx.strokeStyle = 'rgba(255,170,170,' + (enabled ? 0.30 : 0.12).toFixed(2) + ')';
+  ctx.lineWidth = 2.4; ctx.stroke();
+  ctx.restore();
+
+  // 文字
+  ctx.font = '800 25px ' + FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  try { ctx.letterSpacing = '3px'; } catch (e) {}
+  ctx.shadowColor = 'rgba(60,0,0,0.6)';
+  ctx.shadowBlur = 4;
+  ctx.shadowOffsetY = 1.5;
+  ctx.fillStyle = enabled ? '#ffffff' : 'rgba(255,235,235,0.62)';
+  ctx.fillText('摇奖', 2, 2);
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  try { ctx.letterSpacing = '0px'; } catch (e) {}
+  ctx.restore();
+
+  // 提示文字
+  let hint = '点击开始摇奖';
+  if (state === 'shaking' || state === 'settling') hint = '摇奖中…';
+  else if (state === 'drawing') hint = '出球中…';
+  else if (state === 'done') hint = '点击再摇一次';
+  ctx.font = '600 14px ' + FONT;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = enabled
+    ? 'rgba(255,214,214,' + (0.62 + 0.30 * pulse).toFixed(3) + ')'
+    : 'rgba(170,186,214,0.55)';
+  ctx.fillText(hint, 0, 88);
+
+  ctx.restore();
+}
+
+/* ============================================================
+   顶部标题 / 状态
+   ============================================================ */
+function drawHeader(t) {
+  const ctx = drawingContext;
+  ctx.save();
+
+  // 标题
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.shadowColor = 'rgba(80,140,255,0.35)';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = '#eef3ff';
+  ctx.font = '700 27px ' + FONT;
+  ctx.fillText('双色球摇奖机', 66, 58);
+  ctx.shadowBlur = 0;
+
+  // 装饰圆点
+  ctx.beginPath(); ctx.arc(38, 48, 6.5, 0, PI2);
+  ctx.fillStyle = '#ff5560'; ctx.fill();
+  ctx.beginPath(); ctx.arc(55, 48, 6.5, 0, PI2);
+  ctx.fillStyle = '#2f8cff'; ctx.fill();
+
+  ctx.font = '500 13px ' + FONT;
+  ctx.fillStyle = 'rgba(150,172,210,0.75)';
+  ctx.fillText('RED 33 选 6  ·  BLUE 16 选 1', 66, 82);
+
+  // 右上状态胶囊
+  const label = STATUS_LABEL[state];
+  const col = STATUS_COLOR[state];
+  const bw = 128, bh = 34, bx = W - 46 - bw, by = 38;
+  rr(ctx, bx, by, bw, bh, 17);
+  ctx.fillStyle = 'rgba(16,24,44,0.66)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(130,175,255,0.22)'; ctx.lineWidth = 1.2; ctx.stroke();
+
+  const active = (state !== 'idle' && state !== 'done');
+  const pulse = 0.55 + 0.45 * Math.sin(t * 4);
+  ctx.beginPath(); ctx.arc(bx + 21, by + bh / 2, 4.5, 0, PI2);
+  ctx.fillStyle = col;
+  ctx.shadowColor = col;
+  ctx.shadowBlur = active ? 8 + 7 * pulse : 9;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = 'rgba(226,236,255,0.92)';
+  ctx.font = '600 14px ' + FONT;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, bx + 36, by + bh / 2 + 1);
+
+  ctx.restore();
+}
+
+/* ============================================================
+   DOM：开奖号码栏 / 复制
+   ============================================================ */
+function initDOM() {
+  el.nums = document.getElementById('rbNums');
+  el.sub = document.getElementById('rbSub');
+  el.copy = document.getElementById('copyBtn');
+  el.toast = document.getElementById('toast');
+  if (!el.nums) return;
+  el.copy.addEventListener('click', copyResult);
+  el.nums.addEventListener('click', copyResult);
+  buildNumDOM();
+  updateDOMState();
+}
+
+function buildNumDOM() {
+  el.nums.innerHTML = '';
+  el.redSpans = [];
+  for (let i = 0; i < 6; i++) {
+    const s = document.createElement('span');
+    s.className = 'num red ph';
+    s.textContent = '--';
+    el.nums.appendChild(s);
+    el.redSpans.push(s);
+  }
+  const plus = document.createElement('span');
+  plus.className = 'plus';
+  plus.textContent = '+';
+  el.nums.appendChild(plus);
+  el.blueSpan = document.createElement('span');
+  el.blueSpan.className = 'num blue ph';
+  el.blueSpan.textContent = '--';
+  el.nums.appendChild(el.blueSpan);
+}
+
+function resetNumDOM() {
+  if (!el.nums) return;
+  for (const s of el.redSpans) { s.textContent = '--'; s.className = 'num red ph'; }
+  el.blueSpan.textContent = '--'; el.blueSpan.className = 'num blue ph';
+  if (el.copy) { el.copy.classList.remove('ok'); el.copy.textContent = '复制号码'; }
+  updateDOMState();
+}
+
+function updateDOMState() {
+  if (el.sub) el.sub.textContent = SUB_TEXT[state] || '';
+}
+
+// 红球按实际落出顺序出现，但展示时始终按号码升序排好
+function revealRed(num) {
+  if (!el.redSpans) return;
+  for (let i = 0; i < 6; i++) {
+    const s = el.redSpans[i];
+    if (i < pickedReds.length) {
+      const v = pickedReds[i];
+      s.textContent = pad2(v);
+      if (v === num) {
+        s.className = 'num red';
+        void s.offsetWidth;
+        s.className = 'num red pop';
+      } else {
+        s.className = 'num red';
+      }
+    } else {
+      s.textContent = '--';
+      s.className = 'num red ph';
+    }
+  }
+  if (el.copy) { el.copy.classList.remove('ok'); el.copy.textContent = '复制号码'; }
+}
+
+function revealBlue(num) {
+  if (!el.blueSpan) return;
+  el.blueSpan.textContent = pad2(num);
+  void el.blueSpan.offsetWidth;
+  el.blueSpan.className = 'num blue pop';
+}
+
+// 可复制的整串号码：六个红球 + "+" + 一个蓝球
+function resultText() {
+  if (!allPlaced() || pickedReds.length < 6 || !pickedBlue) return '';
+  return pickedReds.map(pad2).join(' ') + '+' + pad2(pickedBlue);
+}
+
+function copyResult() {
+  const text = resultText();
+  if (!text) {
+    showToast(state === 'idle' ? '先点击中间按钮摇奖' : '号码还没出完，请稍等…');
+    return;
+  }
+  const ok = function () {
+    if (el.copy) {
+      el.copy.classList.add('ok');
+      el.copy.textContent = '已复制 ✓';
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(function () {
+        el.copy.classList.remove('ok');
+        el.copy.textContent = '复制号码';
+      }, 1800);
+    }
+    showToast('已复制：' + text);
+  };
+  const fail = function () {
+    showToast('复制失败，请手动选择号码');
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(ok).catch(function () {
+      if (fallbackCopy(text)) ok(); else fail();
+    });
+  } else {
+    if (fallbackCopy(text)) ok(); else fail();
+  }
+}
+
+function fallbackCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-999px';
+    ta.style.top = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    if (ta.setSelectionRange) ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+function showToast(msg) {
+  if (!el.toast) return;
+  el.toast.textContent = msg;
+  el.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { el.toast.classList.remove('show'); }, 1900);
+}
+</script>
+</body>
+</html>
