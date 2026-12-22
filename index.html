@@ -68,11 +68,19 @@
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
   @media (max-width: 640px) {
-    #resultBar { padding: 10px 14px 8px; }
-    .num { font-size: 30px; }
-    .plus { font-size: 24px; }
-    .copy-btn { padding: 9px 14px; font-size: 13px; }
-    .rb-nums { gap: 4px; }
+    #resultBar { padding: 10px 12px 8px; }
+    .num { font-size: 28px; min-width: 1.7ch; }
+    .plus { font-size: 22px; margin: 0 2px; }
+    .copy-btn { padding: 9px 12px; font-size: 13px; }
+    .rb-nums { gap: 3px; }
+    .rb-row { gap: 10px; }
+  }
+  @media (max-width: 420px) {
+    .num { font-size: 22px; min-width: 1.55ch; }
+    .plus { font-size: 18px; }
+    .copy-btn { padding: 8px 10px; font-size: 12px; }
+    .rb-row { gap: 8px; }
+    .rb-sub { font-size: 11px; }
   }
 </style>
 </head>
